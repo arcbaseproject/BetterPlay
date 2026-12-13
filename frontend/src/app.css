@@ -1,0 +1,143 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import 'tailwindcss';
+
+/* Plain greys and contact gold. Gold means "live" or "selected", never decoration. */
+@theme {
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --color-page: light-dark(#f4f4f4, #1c1c1c);
+  --color-side: light-dark(#e9e9e9, #161616);
+  --color-raised: light-dark(#ffffff, #272727);
+  --color-line: light-dark(#cfcfcf, #3d3d3d);
+  --color-ink: light-dark(#1c1c1c, #ebebeb);
+  --color-dim: light-dark(#5a5a5a, #a6a6a6);
+  --color-accent: light-dark(#775600, #dfb95f);
+  --color-load: light-dark(#c08f1e, #d3a949);
+  --color-on-accent: light-dark(#ffffff, #1c1c1c);
+  --color-warn: light-dark(#a03f12, #f0a07c);
+  --color-bad: light-dark(#a3232b, #f2959a);
+  --radius-md: 3px;
+  --radius-lg: 3px;
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+    font-size: 14px;
+  }
+  /* Set here, not from script: the build compiles light-dark() against these rules. */
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-page text-ink font-sans;
+    -webkit-font-smoothing: antialiased;
+  }
+  nav :focus-visible {
+    outline-offset: -2px;
+  }
+  button:not([role='switch'], [aria-expanded]):active:enabled {
+    opacity: 0.75;
+  }
+  dialog[open] {
+    transition:
+      opacity 160ms ease-out,
+      transform 160ms ease-out;
+    @starting-style {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  button,
+  select {
+    @apply cursor-pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::backdrop {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}
+
+/* Same as reduced motion above, for the app's own setting. */
+:root[data-still] :is(*, ::before, ::backdrop) {
+  transition: none !important;
+  animation: none !important;
+}
+
+@utility field {
+  @apply bg-raised border-line rounded-md border px-2.5 py-1.5 disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn {
+  @apply border-line bg-raised hover:border-dim rounded-md border px-3 py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-main {
+  @apply bg-accent text-on-accent rounded-md px-3 py-1.5 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility nav-item {
+  @apply hover:text-ink relative flex shrink-0 overflow-hidden items-center gap-3 rounded-lg px-2.5 py-2 text-left;
+  svg {
+    transition: transform 120ms ease-out;
+  }
+  &:active svg {
+    transform: scale(0.85);
+  }
+}
+@utility note {
+  @apply mb-5 flex max-w-prose items-start gap-2.5;
+}
+@utility title {
+  font-stretch: 118%;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+@utility narrow-type {
+  font-stretch: 82%;
+}
+@utility nav-label {
+  @apply whitespace-nowrap transition-opacity duration-150;
+}
+@utility section {
+  @apply border-line border-b pb-2 text-base font-semibold;
+}
+
+.switch {
+  appearance: none;
+  flex-shrink: 0;
+  width: 2.9rem;
+  height: 1.7rem;
+  padding: 0.2rem;
+  border: 1px solid var(--color-dim);
+  border-radius: 1rem;
+  background: var(--color-raised);
+  cursor: inherit;
+  transition: background-color 150ms ease-out;
+}
+.switch::before {
+  content: '';
+  display: block;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--color-dim);
+  transition: transform 150ms ease-out;
+}
+.switch:checked {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+.switch:checked::before {
+  background: var(--color-on-accent);
+  transform: translateX(1.2rem);
+}
+.switch:disabled {
+  opacity: 0.5;
+}

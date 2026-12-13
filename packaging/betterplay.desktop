@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=BetterPlay
+Comment=Inspect and tune system performance settings
+Exec=betterplay
+Icon=preferences-system
+Categories=System;

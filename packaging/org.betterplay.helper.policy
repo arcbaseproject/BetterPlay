@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <action id="org.betterplay.helper">
+    <description>Change system performance settings</description>
+    <message>BetterPlay needs permission to change system settings</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/betterplay/betterplay-helper</annotate>
+  </action>
+  <!-- Temporary, fixed, low-risk values only, undone when the game exits. -->
+  <action id="org.betterplay.helper.game">
+    <description>Boost performance while a game runs</description>
+    <message>BetterPlay needs permission to boost performance for this game</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/betterplay/betterplay-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">game</annotate>
+  </action>
+</policyconfig>
