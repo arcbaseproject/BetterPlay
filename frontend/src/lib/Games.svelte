@@ -2,7 +2,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
   import { slide } from 'svelte/transition'
-  import { api, bytes, label, type Config, type Game, type Metric, type Tweak } from './api'
+  import { api, bytes, type Config, type Game, type Metric, type Tweak } from './api'
   import { quick } from './settings.svelte'
 
   let { tweaks, helper }: { tweaks: Tweak[]; helper: boolean } = $props()
@@ -71,7 +71,7 @@
   </tr>
 {/snippet}
 
-<p class="text-dim mb-5 max-w-prose">A boost switches on when the game starts and everything goes back when it closes, even after a crash. Compare plays with and without it in turn and shows whether it helped.</p>
+<p class="text-dim mb-5 max-w-prose">Boosts switch on with the game and off when it closes. Not sure one helps? Compare finds out.</p>
 
 {#if error}<p class="text-bad mb-4" role="alert">{error}</p>{/if}
 {#if !canMeasure}
@@ -94,8 +94,8 @@
         <div class="space-y-6 pt-1 pb-6 pl-7" transition:slide={quick(200)}>
           {#if !g.runs?.length}
             <div>
-              <h2 class="font-medium">Set up once</h2>
-              <p class="text-dim mt-1 max-w-prose">In Steam, right-click {g.name}, open Properties, and paste this into Launch Options. Then play as usual.</p>
+              <h2 class="font-medium">First, connect it to Steam</h2>
+              <p class="text-dim mt-1 max-w-prose">In Steam, right-click {g.name}, choose Properties, and paste this into Launch Options.</p>
               <p class="mt-2 flex items-center gap-2">
                 <code class="field select-text">{command}</code>
                 <button class="btn" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
@@ -114,25 +114,22 @@
 
           {#if g.config.mode !== 'off'}
             <fieldset>
-              <legend class="mb-1 font-medium">While the game runs</legend>
-              {#each boosts as b (b.id)}
-                <label class="flex items-start gap-3 py-1.5">
+              <legend class="mb-1 font-medium">While {g.name} runs</legend>
+              {#each boosts.filter((b) => !b.already) as b (b.id)}
+                <label class="flex cursor-pointer items-start gap-3 py-1.5">
                   <input
                     type="checkbox"
                     class="accent-accent mt-0.5 size-4"
                     checked={g.config.boosts.includes(b.id)}
                     onchange={(e) => save(g, { boosts: e.currentTarget.checked ? [...g.config.boosts, b.id] : g.config.boosts.filter((x) => x !== b.id) })}
                   />
-                  <span>
-                    {b.tweak.name}: {label(b.tweak, b.tweak.game)}
-                    {#if b.already}<span class="text-dim">(already set on this PC)</span>{/if}
-                    <span class="text-dim block max-w-prose">{b.tweak.downside}</span>
-                  </span>
+                  <span>{b.tweak.switch?.title ?? b.tweak.name}<span class="text-dim block max-w-prose">{b.tweak.switch?.cost ?? b.tweak.downside}</span></span>
                 </label>
               {/each}
-              {#if idle(g)}
-                <p class="text-warn mt-1">Your PC already uses all of these, so this boost changes nothing. Pick one that is not set yet, or leave it off.</p>
+              {#if boosts.some((b) => b.already)}
+                <p class="text-dim mt-1 max-w-prose">Always on, so not part of the boost: {boosts.filter((b) => b.already).map((b) => b.tweak.switch?.title ?? b.tweak.name).join(', ')}.</p>
               {/if}
+              {#if idle(g)}<p class="text-warn mt-2">Nothing is ticked that would change anything, so there is no boost yet.</p>{/if}
             </fieldset>
           {/if}
 
@@ -159,7 +156,7 @@
                 </tbody>
               </table>
               <p class="text-dim mt-2 max-w-prose">
-                For a fair test, play the same scene for at least a minute each time, with V-Sync and frame limits off. A result only counts if every run on one side beats every run on the other. Luck alone does that about 3% of the time, for each row.
+                Play normally; BetterPlay turns the boost on every other time. Use the same scene for at least a minute, with V-Sync and frame limits off. It calls a winner only if all {v.needed} runs on one side beat all {v.needed} on the other, which luck does about 3% of the time.
               </p>
               {#if v.with + v.without > 0}
                 <button class="btn mt-3" onclick={() => save(g, { since: new Date().toISOString() })}>Start over</button>

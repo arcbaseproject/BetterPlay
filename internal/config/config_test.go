@@ -10,7 +10,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if s, err := LoadSettings(); err != nil || s != Defaults() {
 		t.Fatalf("first start: %+v, %v", s, err)
 	}
-	want := Settings{Theme: "dark", TextSize: 18, StartPage: "games", Level: "expert", Narrow: true, Interval: 5, Fahrenheit: true, Persist: true}
+	want := Settings{Theme: "dark", TextSize: 18, StartPage: "games", Narrow: true, Interval: 5, Fahrenheit: true, Persist: true}
 	if err := Save("settings.json", want); err != nil {
 		t.Fatal(err)
 	}

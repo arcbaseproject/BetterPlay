@@ -1,73 +1,89 @@
 <script lang="ts">
+  import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
-  import Cpu from '@lucide/svelte/icons/cpu'
-  import Gpu from '@lucide/svelte/icons/gpu'
-  import MemoryStick from '@lucide/svelte/icons/memory-stick'
-  import Network from '@lucide/svelte/icons/network'
-  import Zap from '@lucide/svelte/icons/zap'
   import type { Tweak } from './api'
 
-  let { tweaks, pending, busy, choose }: {
+  let { tweaks, disabled, set, keeps, canKeep, keep }: {
     tweaks: Tweak[]
-    pending: Record<string, string>
-    busy: boolean
-    choose: (t: Tweak, value: string) => void
+    disabled: boolean
+    set: (t: Tweak, value: string) => Promise<void>
+    keeps: boolean
+    canKeep: boolean
+    keep: (on: boolean) => void
   } = $props()
 
-  const groups = [
-    { id: 'cpu', name: 'Processor', icon: Cpu },
-    { id: 'gpu', name: 'Graphics', icon: Gpu },
-    { id: 'memory', name: 'Memory', icon: MemoryStick },
-    { id: 'network', name: 'Network', icon: Network },
-    { id: 'power', name: 'Power', icon: Zap },
+  const goals = [
+    { id: 'games', name: 'Smoother games' },
+    { id: 'fix', name: 'Fix a problem' },
+    { id: 'transfers', name: 'Faster transfers' },
   ]
   const usable = $derived(tweaks.filter((t) => t.switch && !t.unavailable))
-  const isOn = (t: Tweak) => (pending[t.id] ?? t.current) === t.switch!.on
-  const onCount = $derived(usable.filter(isOn).length)
+  const isOn = (t: Tweak) => t.current === t.switch!.on
 
-  function toggle(t: Tweak) {
-    const s = t.switch!
-    if (!isOn(t)) return choose(t, s.on)
+  // Decided once per visit, so a switch stays where it is when you flip it.
+  let already = $state.raw<Set<string>>()
+  $effect.pre(() => {
+    if (!already && usable.length) already = new Set(usable.filter((t) => isOn(t) && !t.changed).map((t) => t.id))
+  })
+
+  async function flip(id: string, box: HTMLInputElement) {
+    const find = () => usable.find((t) => t.id === id)!
+    const t = find()
     // Off means the value from before BetterPlay, unless that was already the optimized one.
     const before = t.changed ? t.original : t.current
-    choose(t, before === s.on || before === 'mixed' ? s.off : before)
-  }
-  function note(t: Tweak) {
-    if (pending[t.id] !== undefined) return 'Not applied yet'
-    if (t.changed) return 'Set by BetterPlay'
-    return isOn(t) ? 'Already on' : ''
+    await set(t, !isOn(t) ? t.switch!.on : before === t.switch!.on || before === 'mixed' ? t.switch!.off : before)
+    box.checked = isOn(find()) // the change may have been refused
   }
 </script>
 
-<p class="text-dim mb-4">{onCount} of {usable.length} on. Flip switches, then review and apply them together below.</p>
-{#each Object.entries(Object.groupBy(usable.filter((t) => t.manager), (t) => t.manager)) as [daemon, list]}
-  <p class="note"><CircleAlert class="text-warn mt-0.5 size-4 shrink-0" aria-hidden="true" /><span>{daemon} is running and may change these back: {list!.map((t) => t.switch!.title).join(', ')}.</span></p>
-{/each}
+{#snippet list(items: Tweak[])}
+  <ul>
+    {#each items as t (t.id)}
+      <li class="border-line border-b last:border-0">
+        <label class="hover:bg-raised -mx-3 flex items-center gap-6 rounded-lg px-3 py-3 {disabled ? '' : 'cursor-pointer'}">
+          <span class="min-w-0 flex-1">
+            <span class="text-base font-medium">{t.switch!.title}</span>
+            <span class="block">{t.switch!.why}</span>
+            <span class="text-dim block">Downside: {t.switch!.cost}</span>
+            {#if t.manager && t.changed}
+              <span class="text-warn flex items-center gap-1.5"><CircleAlert class="size-3.5" aria-hidden="true" />{t.manager} may change this back.</span>
+            {/if}
+          </span>
+          <input type="checkbox" role="switch" class="switch" aria-label={t.switch!.title} checked={isOn(t)} {disabled} onchange={(e) => flip(t.id, e.currentTarget)} />
+        </label>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
 
-{#each groups as { id, name, icon: Icon }}
-  {@const list = usable.filter((t) => t.category === id)}
-  {#if list.length}
-    <section class="mb-7">
-      <h2 class="border-line flex items-center gap-2 border-b pb-2 text-base font-semibold"><Icon class="text-dim size-5" strokeWidth={1.75} aria-hidden="true" />{name}</h2>
-      <ul>
-        {#each list as t (t.id)}
-          <li class="border-line border-b last:border-0">
-            <label class="hover:bg-raised -mx-3 flex items-center gap-5 rounded-lg px-3 py-3 {busy ? '' : 'cursor-pointer'}">
-              <span class="min-w-0 flex-1">
-                <span class="text-base font-medium">{t.switch!.title}</span>
-                {#if t.device}<span class="text-dim">{t.device}</span>{/if}
-                {#if t.risk !== 'low'}<span class="text-warn ml-2 inline-flex items-center gap-1 align-middle"><CircleAlert class="size-3.5" aria-hidden="true" />Medium risk</span>{/if}
-                <span class="block">{t.switch!.why}</span>
-                <span class="text-dim block">Downside: {t.switch!.cost}</span>
-              </span>
-              <span class="w-32 shrink-0 max-sm:hidden text-right {pending[t.id] !== undefined ? 'text-accent' : 'text-dim'}">{note(t)}</span>
-              <input type="checkbox" role="switch" class="switch" aria-label={t.switch!.title} checked={isOn(t)} disabled={busy} onchange={() => toggle(t)} />
-            </label>
-          </li>
-        {/each}
-      </ul>
-    </section>
+<div class="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+  <p class="text-dim">Switches work right away. Flip one back to undo it.</p>
+  {#if canKeep}
+    <label class="flex cursor-pointer items-center gap-2">
+      <input type="checkbox" class="accent-accent size-4" checked={keeps} {disabled} onchange={(e) => keep(e.currentTarget.checked)} />
+      Keep after reboot
+    </label>
   {/if}
-{/each}
+</div>
 
-<p class="text-dim">Want exact values? The pages under Processor to Power in the sidebar have every setting.</p>
+{#if already}
+  {#each goals as { id, name }}
+    {@const items = usable.filter((t) => t.switch!.goal === id && !already!.has(t.id))}
+    {#if items.length}
+      <section class="mb-7">
+        <h2 class="section">{name}</h2>
+        {@render list(items)}
+      </section>
+    {/if}
+  {/each}
+
+  {#if already.size}
+    <details class="group">
+      <summary class="hover:text-ink text-dim flex cursor-pointer list-none items-center gap-2 py-2">
+        <ChevronRight class="size-4 transition-transform group-open:rotate-90" aria-hidden="true" />
+        {already.size} were already on before BetterPlay
+      </summary>
+      {@render list(usable.filter((t) => already!.has(t.id)))}
+    </details>
+  {/if}
+{/if}

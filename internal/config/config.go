@@ -15,7 +15,6 @@ type Settings struct {
 	TextSize   int    `json:"textSize"`   // pixels
 	Animations bool   `json:"animations"` // false also when the system asks for reduced motion
 	StartPage  string `json:"startPage"`  // pc, optimizations, games
-	Level      string `json:"level"`      // basic, advanced, expert
 	Narrow     bool   `json:"narrow"`     // collapsed sidebar
 	Interval   int    `json:"interval"`   // seconds between live readings
 	Fahrenheit bool   `json:"fahrenheit"`
@@ -23,7 +22,7 @@ type Settings struct {
 }
 
 func Defaults() Settings {
-	return Settings{Theme: "system", TextSize: 14, Animations: true, StartPage: "pc", Level: "basic", Interval: 1}
+	return Settings{Theme: "system", TextSize: 14, Animations: true, StartPage: "pc", Interval: 1}
 }
 
 func LoadSettings() (Settings, error) {

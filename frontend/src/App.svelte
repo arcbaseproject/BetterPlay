@@ -1,16 +1,10 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import CircleAlert from '@lucide/svelte/icons/circle-alert'
-  import CircleCheck from '@lucide/svelte/icons/circle-check'
   import Computer from '@lucide/svelte/icons/computer'
-  import Cpu from '@lucide/svelte/icons/cpu'
   import Gamepad2 from '@lucide/svelte/icons/gamepad-2'
-  import Gpu from '@lucide/svelte/icons/gpu'
-  import HardDrive from '@lucide/svelte/icons/hard-drive'
   import Lightbulb from '@lucide/svelte/icons/lightbulb'
-  import MemoryStick from '@lucide/svelte/icons/memory-stick'
   import Moon from '@lucide/svelte/icons/moon'
-  import Network from '@lucide/svelte/icons/network'
   import PanelLeft from '@lucide/svelte/icons/panel-left'
   import Search from '@lucide/svelte/icons/search'
   import SettingsIcon from '@lucide/svelte/icons/settings'
@@ -19,8 +13,9 @@
   import SunMoon from '@lucide/svelte/icons/sun-moon'
   import Undo2 from '@lucide/svelte/icons/undo-2'
   import Zap from '@lucide/svelte/icons/zap'
-  import { scale, slide } from 'svelte/transition'
-  import { api, fullName, label, type Group, type Overview, type Tweak, type Write } from './lib/api'
+  import { tick } from 'svelte'
+  import { fly, scale, slide } from 'svelte/transition'
+  import { api, fullName, label, type Game, type Group, type Overview, type Tweak, type Write } from './lib/api'
   import Board from './lib/Board.svelte'
   import Games from './lib/Games.svelte'
   import Optimizations from './lib/Optimizations.svelte'
@@ -29,28 +24,33 @@
   import TweakRow from './lib/TweakRow.svelte'
 
   const pages = {
-    pc: { name: 'This PC', icon: Computer },
-    optimizations: { name: 'Optimizations', icon: SlidersHorizontal },
+    pc: { name: 'Home', icon: Computer },
+    optimizations: { name: 'Optimize', icon: Zap },
     games: { name: 'Games', icon: Gamepad2 },
-    cpu: { name: 'Processor', icon: Cpu },
-    gpu: { name: 'Graphics', icon: Gpu },
-    memory: { name: 'Memory', icon: MemoryStick },
-    storage: { name: 'Storage', icon: HardDrive },
-    network: { name: 'Network', icon: Network },
-    power: { name: 'Power', icon: Zap },
     changes: { name: 'Changes', icon: Undo2 },
+    advanced: { name: 'Advanced', icon: SlidersHorizontal },
     settings: { name: 'Settings', icon: SettingsIcon },
   }
   type Page = keyof typeof pages
-  // The part of the board shown live above each page of settings.
-  const boardPart: Partial<Record<Page, Group['kind']>> = { cpu: 'cpu', gpu: 'gpu', memory: 'memory', storage: 'disk', network: 'network' }
-  const levels = ['basic', 'advanced', 'expert'] as const
+  // `part` is shown live above the settings.
+  const categories: { id: string; name: string; part?: Group['kind'] }[] = [
+    { id: 'cpu', name: 'Processor', part: 'cpu' },
+    { id: 'gpu', name: 'Graphics', part: 'gpu' },
+    { id: 'memory', name: 'Memory', part: 'memory' },
+    { id: 'storage', name: 'Storage', part: 'disk' },
+    { id: 'network', name: 'Network', part: 'network' },
+    { id: 'power', name: 'Power' },
+  ]
+  const levels = ['basic', 'advanced', 'expert']
   const themes = ['system', 'light', 'dark'] as const
   const themeIcons = { system: SunMoon, light: Sun, dark: Moon }
 
   let page = $state<Page>(settings.startPage in pages ? settings.startPage : 'pc')
+  let category = $state('cpu')
   let query = $state('')
-  const level = $derived(settings.level)
+  let games = $state.raw<Game[]>([])
+  let toast = $state.raw<{ text: string; undo?: () => void }>()
+  let toastTimer = 0
   const theme = $derived(settings.theme)
   const narrow = $derived(settings.narrow)
   let data = $state.raw<Overview>()
@@ -58,10 +58,9 @@
   let helper = $state(true)
   let pending = $state<Record<string, string>>({})
   let writes = $state.raw<Write[]>([])
-  let persist = $state(false)
   let busy = $state(false)
   let error = $state('')
-  let searchBox: HTMLInputElement
+  let searchBox = $state<HTMLInputElement>()
   let items = $state<Partial<Record<string, HTMLElement>>>({})
   // In rem, so it stays on the item when the text size changes.
   const markAt = $derived.by(() => {
@@ -79,15 +78,14 @@
   })
 
   const tweaks = $derived(data?.tweaks ?? [])
-  const names = $derived(Object.fromEntries(tweaks.map((t) => [t.id, fullName(t)])))
+  const names = $derived(Object.fromEntries(tweaks.map((t) => [t.id, t.switch?.title ?? fullName(t)])))
   const changes = $derived(Object.entries(pending).map(([id, value]) => ({ id, value })))
   const changed = $derived(tweaks.filter((t) => t.changed))
-  const inPage = $derived(tweaks.filter((t) => t.category === page))
   const shown = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-    if (!words.length) return inPage.filter((t) => levels.indexOf(t.level) <= levels.indexOf(level))
+    if (!words.length) return tweaks.filter((t) => t.category === category).toSorted((a, b) => levels.indexOf(a.level) - levels.indexOf(b.level))
     return tweaks.filter((t) => {
-      const text = `${t.id} ${t.name} ${t.device ?? ''} ${t.about} ${t.effect}`.toLowerCase()
+      const text = `${t.id} ${t.name} ${t.device ?? ''} ${t.about} ${t.effect} ${t.switch?.title ?? ''}`.toLowerCase()
       return words.every((w) => text.includes(w))
     })
   })
@@ -95,7 +93,10 @@
   const available = $derived(shown.filter((t) => !t.unavailable))
   const missing = $derived(shown.filter((t) => t.unavailable))
   const managed = $derived(Object.entries(Object.groupBy(available.filter((t) => t.manager), (t) => t.manager)))
-  const suggested = $derived(tweaks.filter((t) => t.recommended && t.recommended !== t.current && !pending[t.id]))
+  const suggested = $derived(tweaks.filter((t) => t.recommended && t.recommended !== t.current && !t.unavailable))
+  const switches = $derived(tweaks.filter((t) => t.switch && !t.unavailable))
+  const connected = $derived(games.filter((g) => g.runs?.length).length)
+  const on = $derived(switches.filter((t) => t.current === t.switch!.on).length)
 
   async function attempt(work: () => Promise<unknown>) {
     busy = true
@@ -106,10 +107,20 @@
       error = String(e)
     }
     busy = false
+    return !error
+  }
+  function say(text: string, undo?: () => void) {
+    clearTimeout(toastTimer)
+    toast = { text, undo }
+    toastTimer = setTimeout(() => (toast = undefined), 6000)
   }
   const reload = async () => ([data, helper] = await Promise.all([api.Overview(), api.HelperInstalled()]))
   attempt(reload)
   api.Hardware().then((h) => (hardware = h))
+  // Refreshed on every visit home, since the Games page changes them.
+  $effect(() => {
+    if (page === 'pc') api.Games().then((g) => (games = g ?? []), () => {})
+  })
 
   function choose(t: Tweak, value: string) {
     if (value === t.current) delete pending[t.id]
@@ -118,32 +129,55 @@
   const openReview = () =>
     attempt(async () => {
       writes = await api.Preview(changes)
-      persist = settings.persist && !!data?.canPersist
       review.showModal()
     })
-  const apply = () =>
+  // What is really in effect wins over the saved preference.
+  const keeps = $derived(!!data?.canPersist && (changed.length ? changed.every((t) => t.persist) : settings.persist))
+
+  // Every write goes through here, so the page always shows what the kernel reports afterwards.
+  const write = (work: () => Promise<void>) =>
     attempt(async () => {
-      review.close()
       try {
-        await api.Apply(changes, persist)
-        pending = {}
+        await work()
       } finally {
         await reload()
       }
     })
-  const restore = (ids: string[]) =>
-    attempt(async () => {
-      try {
-        await api.Restore(ids)
-      } finally {
-        await reload()
-      }
+  async function apply() {
+    review.close()
+    const n = changes.length
+    if (await write(() => api.Apply(changes, keeps))) {
+      pending = {}
+      say(`${n} ${n === 1 ? 'setting' : 'settings'} applied.`)
+    }
+  }
+  async function restore(ids: string[]) {
+    if (await write(() => api.Restore(ids))) say(ids.length === 1 && names[ids[0]] ? `${names[ids[0]]} is back to normal.` : 'Everything is back to normal.')
+  }
+  // Applies at once. Going back to the original value is a restore, which also forgets the change.
+  async function set(t: Tweak, value: string) {
+    if (busy) return
+    const before = t.current
+    const ok = await write(() => (t.changed && t.original === value ? api.Restore([t.id]) : api.Apply([{ id: t.id, value }], keeps)))
+    const name = t.switch?.title ?? fullName(t)
+    const state = t.switch ? (value === t.switch.on ? 'on' : 'off') : `set to ${label(t, value)}`
+    if (ok) say(`${name}: ${state}`, () => {
+      const now = tweaks.find((x) => x.id === t.id)
+      if (now) set(now, before)
     })
+  }
+  async function keep(on: boolean) {
+    if (busy) return
+    await change({ persist: on })
+    const again = changed.filter((t) => t.persist !== on && t.applied !== 'mixed').map((t) => ({ id: t.id, value: t.applied }))
+    if (again.length) await write(() => api.Apply(again, on))
+  }
 
   function keys(e: KeyboardEvent) {
     if ((e.ctrlKey && e.key === 'k') || (e.key === '/' && !(e.target instanceof HTMLInputElement))) {
       e.preventDefault()
-      searchBox.focus()
+      page = 'advanced'
+      tick().then(() => searchBox?.focus())
     }
   }
 </script>
@@ -161,11 +195,11 @@
 <div class="flex h-screen">
   <nav class="bg-side border-line relative flex shrink-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-r p-2 transition-[width] duration-200 ease-out {narrow ? 'w-14' : 'w-48'}" aria-label="Pages">
     {#if markAt}
-      <span class="bg-raised absolute inset-x-2 top-0 rounded-lg transition duration-200 ease-out {query ? 'opacity-0' : ''}" style:transform="translateY({markAt.top}rem)" style:height="{markAt.height}rem" aria-hidden="true"></span>
+      <span class="bg-raised absolute inset-x-2 top-0 rounded-lg transition duration-200 ease-out" style:transform="translateY({markAt.top}rem)" style:height="{markAt.height}rem" aria-hidden="true"></span>
     {/if}
     {#each Object.entries(pages) as [id, { name, icon: Icon }]}
-      {@const active = page === id && !query}
-      {#if id === 'cpu' || id === 'changes'}<hr class="border-line mx-2 my-2" />{/if}
+      {@const active = page === id}
+      {#if id === 'advanced'}<hr class="border-line mx-2 my-2" />{/if}
       <button
         bind:this={items[id]}
         class="nav-item {active ? 'text-ink font-medium' : 'text-dim hover:bg-raised'}"
@@ -202,18 +236,13 @@
     <main class="flex-1 overflow-y-auto px-8 py-6">
       <div class="mx-auto max-w-4xl">
         <div class="mb-5 flex flex-wrap items-center gap-3">
-          <h1 class="title mr-auto text-2xl">{query ? 'Search results' : pages[page].name}</h1>
-          {#if inPage.length && !query}
-            <div class="bg-side border-line flex rounded-lg border p-0.5" role="group" aria-label="Which settings to show">
-              {#each levels as l}
-                <button class="rounded-md px-3 py-1 capitalize {level === l ? 'bg-raised font-medium' : 'text-dim hover:text-ink'}" aria-pressed={level === l} onclick={() => change({ level: l })}>{l}</button>
-              {/each}
-            </div>
+          <h1 class="title mr-auto text-2xl">{pages[page].name}</h1>
+          {#if page === 'advanced'}
+            <label class="field focus-within:border-accent flex w-64 items-center gap-2">
+              <Search class="text-dim size-4 shrink-0" aria-hidden="true" />
+              <input bind:this={searchBox} bind:value={query} class="w-full min-w-0 bg-transparent outline-none" placeholder="Find a setting (Ctrl+K)" aria-label="Find a setting" onkeydown={(e) => e.key === 'Escape' && (query = '')} />
+            </label>
           {/if}
-          <label class="field focus-within:border-accent flex w-60 items-center gap-2">
-            <Search class="text-dim size-4 shrink-0" aria-hidden="true" />
-            <input bind:this={searchBox} bind:value={query} class="w-full min-w-0 bg-transparent outline-none" placeholder="Find a setting (Ctrl+K)" aria-label="Find a setting" onkeydown={(e) => e.key === 'Escape' && (query = '')} />
-          </label>
         </div>
 
         <div role="alert">
@@ -233,20 +262,23 @@
           </p>
         {/if}
 
-        {#if query || inPage.length}
-          {#if !query && hardware && boardPart[page]}
-            {#key page}<Board parts={hardware} only={boardPart[page]} />{/key}
+        {#if page === 'advanced'}
+          {#if !query}
+            <div class="border-line mb-5 flex flex-wrap gap-x-5 border-b" role="group" aria-label="Part of the PC">
+              {#each categories as c}
+                <button class="-mb-px border-b-2 py-1.5 {category === c.id ? 'border-accent font-semibold' : 'text-dim hover:text-ink border-transparent'}" aria-pressed={category === c.id} onclick={() => (category = c.id)}>{c.name}</button>
+              {/each}
+            </div>
+            {@const part = categories.find((c) => c.id === category)?.part}
+            {#if hardware && part}
+              {#key part}<Board parts={hardware} only={part} />{/key}
+            {/if}
           {/if}
           {#each managed as [daemon, list]}
             <p class="note"><CircleAlert class="text-warn mt-0.5 size-4 shrink-0" aria-hidden="true" /><span>{daemon} is running and may overwrite {list!.map(fullName).join(', ')}.</span></p>
           {/each}
           {@render rows(available)}
-          {#if !shown.length}
-            <p class="text-dim">{query ? 'No setting matches.' : 'No settings at this level.'}</p>
-          {/if}
-          {#if !query && shown.length < inPage.length}
-            <button class="text-accent mt-4 underline underline-offset-2" onclick={() => change({ level: 'expert' })}>Show {inPage.length - shown.length} more for advanced users</button>
-          {/if}
+          {#if !shown.length}<p class="text-dim">No setting matches.</p>{/if}
           {#if missing.length}
             <details class="group mt-6">
               <summary class="text-dim hover:text-ink flex cursor-pointer list-none items-center gap-2">
@@ -257,44 +289,47 @@
             </details>
           {/if}
         {:else if page === 'optimizations'}
-          <Optimizations {tweaks} {pending} busy={busy || !helper} {choose} />
+          <Optimizations {tweaks} disabled={!helper || !!data?.gameRunning} {set} {keeps} canKeep={!!data?.canPersist} {keep} />
         {:else if page === 'games'}
           <Games {tweaks} {helper} />
         {:else if page === 'pc'}
-          {#if suggested.length}
-            <section class="mb-6">
-              <h2 class="mb-2 flex items-center gap-2 text-base font-medium"><Lightbulb class="text-accent size-5" aria-hidden="true" />Suggested for this PC</h2>
-              <ul>
-                {#each suggested as t (t.id)}
-                  <li class="border-line flex items-center gap-4 border-b py-2">
-                    <span class="flex-1">{fullName(t)}: {label(t, t.current)} to {label(t, t.recommended)}<span class="text-dim block">{t.reason}</span></span>
-                    <button class="btn" aria-label="Use suggestion for {fullName(t)}" disabled={busy || !helper} onclick={() => choose(t, t.recommended)}>Use it</button>
-                  </li>
-                {/each}
-              </ul>
-              {#if suggested.length > 1}
-                <button class="btn-main mt-3" disabled={busy || !helper} onclick={() => suggested.forEach((t) => choose(t, t.recommended))}>Use all {suggested.length}</button>
-              {/if}
-            </section>
-          {:else if data && !changes.length}
-            <p class="note"><CircleCheck class="text-accent mt-0.5 size-4 shrink-0" aria-hidden="true" /><span>Nothing to suggest. Your settings already match what BetterPlay recommends for this PC.</span></p>
-          {/if}
+          <ul class="mb-7">
+            {#each suggested as t (t.id)}
+              <li class="todo">
+                <Lightbulb class="text-accent size-6 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                <span class="flex-1"><span class="block text-base font-medium">{t.switch?.title ?? fullName(t)}</span><span class="text-dim">{t.reason}</span></span>
+                <button class="btn-main" disabled={busy || !helper} onclick={() => set(t, t.recommended)}>Use {label(t, t.recommended)}</button>
+              </li>
+            {/each}
+            {#if data}
+              <li class="todo">
+                <Zap class="text-accent size-6 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                <span class="flex-1"><span class="block text-base font-medium">{on} of {switches.length} optimizations on</span><span class="text-dim">{on < switches.length ? `${switches.length - on} more you can turn on. Not all suit every PC.` : 'Nothing left to turn on.'}</span></span>
+                <button class="btn" onclick={() => (page = 'optimizations')}>Open Optimize</button>
+              </li>
+              <li class="todo">
+                <Gamepad2 class="text-accent size-6 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                <span class="flex-1"><span class="block text-base font-medium">{connected ? `${connected} of ${games.length} games connected` : 'No games connected yet'}</span><span class="text-dim">{connected ? 'See whether the boost helps.' : 'Boost a game while it runs, and measure whether it helps.'}</span></span>
+                <button class="btn" onclick={() => (page = 'games')}>{connected ? 'Open Games' : 'Set up a game'}</button>
+              </li>
+            {/if}
+          </ul>
           {#if hardware}<Board parts={hardware} />{/if}
         {:else if page === 'settings'}
-          <SettingsPage {helper} changed={changed.length} restore={() => restore([])} {busy} />
+          <SettingsPage {helper} changed={changed.length} restore={() => restore([])} {keeps} {keep} {busy} />
         {:else if page === 'changes'}
           {#if changed.length}
             <ul class="mb-4">
               {#each changed as t (t.id)}
                 <li class="border-line flex flex-wrap items-center justify-between gap-3 border-b py-2">
-                  <span>{fullName(t)}: {label(t, t.original)} → {label(t, t.applied)} <span class="text-dim">{t.persist ? 'kept after reboot' : 'until reboot'}</span></span>
+                  <span><span class="block text-base font-medium">{t.switch?.title ?? fullName(t)}</span><span class="text-dim">{t.name}: {label(t, t.original)} → {label(t, t.applied)}, {t.persist ? 'kept after reboot' : 'until reboot'}</span></span>
                   <button class="btn" aria-label="Restore {fullName(t)}" disabled={busy || !helper} onclick={() => restore([t.id])}>Restore</button>
                 </li>
               {/each}
             </ul>
             <button class="btn" disabled={busy || !helper} onclick={() => restore([])}>Restore everything</button>
           {:else}
-            <p class="text-dim">BetterPlay is not changing any setting right now.</p>
+            <p class="text-dim">Nothing changed. When you turn something on, you can undo it here.</p>
           {/if}
 
           {#if data?.history?.length}
@@ -337,11 +372,18 @@
       </li>
     {/each}
   </ul>
-  {#if data?.canPersist}
-    <label class="flex items-center gap-2"><input type="checkbox" bind:checked={persist} class="accent-accent size-4" /> Keep after reboot</label>
-  {/if}
+  <p>{keeps ? 'They stay after a reboot.' : 'They last until you reboot.'} <span class="text-dim">You can change this in Settings.</span></p>
   <div class="mt-5 flex justify-end gap-2">
     <button class="btn" onclick={() => review.close()}>Cancel</button>
     <button class="btn-main" onclick={apply}>Apply</button>
   </div>
 </dialog>
+
+<div class="pointer-events-none fixed inset-x-0 bottom-6 flex justify-center {changes.length ? 'mb-12' : ''}" role="status">
+  {#if toast}
+    <p class="bg-ink text-page pointer-events-auto flex items-center gap-4 rounded-lg px-4 py-2.5" transition:fly={{ ...quick(180), y: 12 }}>
+      {toast.text}
+      {#if toast.undo}<button class="font-semibold underline underline-offset-2" disabled={busy} onclick={toast.undo}>Undo</button>{/if}
+    </p>
+  {/if}
+</div>

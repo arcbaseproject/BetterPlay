@@ -16,7 +16,8 @@
 
   let history = $state.raw<Sample[]>([])
   const s = $derived(history.at(-1))
-  let selected = $state('cpu')
+  let selected = $state('') // nothing open until a part is clicked
+  const pick = (id: string) => (selected = selected === id ? '' : id)
 
   // Polls only while a board is on screen and the window is visible.
   $effect(() => {
@@ -99,7 +100,7 @@
     role={only ? 'group' : 'button'}
     aria-label={p.title}
     aria-pressed={only ? undefined : selected === key(p)}
-    onclick={only ? undefined : () => (selected = key(p))}
+    onclick={only ? undefined : () => pick(key(p))}
     class="bg-raised flex h-full w-full flex-col items-stretch justify-start rounded-md border p-3.5 text-left transition-colors {only ? 'border-line' : selected === key(p) ? 'border-accent' : 'border-line hover:border-dim'}"
   >
     <span class="flex items-baseline justify-between gap-4">
@@ -172,10 +173,11 @@
         <button
           class="border-b-2 py-1 {selected === id ? 'border-accent font-semibold' : 'text-dim hover:text-ink border-transparent'}"
           aria-pressed={selected === id}
-          onclick={() => (selected = id)}>{name}</button
+          onclick={() => pick(id)}>{name}</button
         >
       {/each}
     </div>
+    {#if selected}
     <div class="border-line flex flex-wrap items-start gap-x-10 gap-y-5 border-t pt-4">
       {#key selected}<dl in:fade={quick(140)} class="grid flex-1 grid-cols-[10.5rem_minmax(12rem,1fr)] gap-x-4 gap-y-1.5">
         {#each facts as f}
@@ -192,6 +194,9 @@
         </figure>
       {/if}
     </div>
+    {:else}
+      <p class="text-dim border-line border-t pt-3">Click a part to see its details.</p>
+    {/if}
   {/if}
 </div>
 

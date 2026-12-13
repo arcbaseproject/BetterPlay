@@ -141,3 +141,7 @@
 .switch:disabled {
   opacity: 0.5;
 }
+
+@utility todo {
+  @apply border-line flex items-center gap-4 border-b py-3 last:border-0;
+}

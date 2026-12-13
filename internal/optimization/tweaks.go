@@ -49,11 +49,12 @@ type Tweak struct {
 	Switch *Switch `json:"switch"`
 
 	glob        string
-	perDevice   bool     // one tweak instance per glob match
-	optionsFile string   // file listing valid values, next to the value file
-	exclude     []string // values the kernel lists but that cannot be verified or are unsafe
-	managers    []string // daemons that overwrite this setting
-	linked      []string // tweaks whose value the kernel changes as a side effect
+	perDevice   bool                           // one tweak instance per glob match
+	optionsFile string                         // file listing valid values, next to the value file
+	exclude     []string                       // values the kernel lists but that cannot be verified or are unsafe
+	managers    []string                       // daemons that overwrite this setting
+	linked      []string                       // tweaks whose value the kernel changes as a side effect
+	skip        func(root, device string) bool // leaves out devices where the setting has no use
 	unavailable func(root, current string) string
 	recommend   func(root string, t Tweak) (value, reason string)
 }
@@ -232,6 +233,10 @@ func registry() []Tweak {
 			About: "Lets the SATA link sleep when idle.", Effect: "max_performance avoids wake-up delays. med_power_with_dipm saves laptop power.",
 			Downside: "Some drives misbehave with power saving on.", Doc: "https://docs.kernel.org/admin-guide/abi-testing.html",
 			Options: []string{"max_performance", "medium_power", "med_power_with_dipm"}, glob: "/sys/class/scsi_host/*/link_power_management_policy", perDevice: true,
+			skip: func(root, host string) bool { // port with nothing plugged in
+				m, _ := filepath.Glob(root + "/sys/class/scsi_host/" + host + "/device/target*")
+				return len(m) == 0
+			},
 			unavailable: func(_, cur string) string {
 				if cur == "keep_firmware_settings" {
 					return "This port uses firmware settings, which the kernel cannot return to after a change."
@@ -332,6 +337,9 @@ func Tweaks(root string) []Tweak {
 			d := t
 			d.Device = deviceName(t.glob, p)
 			if strings.HasPrefix(d.Device, "zram") || strings.HasPrefix(d.Device, "loop") || strings.HasPrefix(d.Device, "dm-") {
+				continue
+			}
+			if d.skip != nil && d.skip(root, d.Device) {
 				continue
 			}
 			d.ID += "@" + d.Device

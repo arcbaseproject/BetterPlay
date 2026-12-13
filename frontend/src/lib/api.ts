@@ -23,7 +23,7 @@ export type Tweak = {
   unavailable: string
   manager: string
   game: string
-  switch: { title: string; why: string; cost: string; on: string; off: string } | null
+  switch: { goal: 'games' | 'fix' | 'transfers'; title: string; why: string; cost: string; on: string; off: string } | null
 }
 export type Write = { tweak: string; path: string; old: string; new: string }
 export type Change = { id: string; value: string }
@@ -66,7 +66,6 @@ export type Settings = {
   textSize: number
   animations: boolean
   startPage: 'pc' | 'optimizations' | 'games'
-  level: Tweak['level']
   narrow: boolean
   interval: number
   fahrenheit: boolean

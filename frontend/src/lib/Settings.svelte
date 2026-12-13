@@ -5,7 +5,7 @@
   import { api } from './api'
   import { change, settings } from './settings.svelte'
 
-  let { helper, changed, restore, busy }: { helper: boolean; changed: number; restore: () => void; busy: boolean } = $props()
+  let { helper, changed, restore, keeps, keep, busy }: { helper: boolean; changed: number; restore: () => void; keeps: boolean; keep: (on: boolean) => void; busy: boolean } = $props()
 
   let outdated = $state(false)
   let hud = $state(true)
@@ -77,9 +77,8 @@
 
 <section class="mb-8">
   <h2 class="section">Behavior</h2>
-  {@render choice('Open on', 'The page you see when BetterPlay starts.', settings.startPage, [['pc', 'This PC'], ['optimizations', 'Optimizations'], ['games', 'Games']], (v) => change({ startPage: v as typeof settings.startPage }))}
-  {@render choice('Show settings for', 'How many settings the Processor to Power pages list.', settings.level, [['basic', 'Basic'], ['advanced', 'Advanced'], ['expert', 'Expert']], (v) => change({ level: v as typeof settings.level }))}
-  {@render toggle('Keep changes after reboot', 'Ticks that box for you when you review changes. You can still untick it.', settings.persist, (v) => change({ persist: v }))}
+  {@render choice('Open on', 'The page you see when BetterPlay starts.', settings.startPage, [['pc', 'Home'], ['optimizations', 'Optimize'], ['games', 'Games']], (v) => change({ startPage: v as typeof settings.startPage }))}
+  {@render toggle('Keep changes after reboot', 'Applies to every change, including ones already made.', keeps, keep)}
 </section>
 
 <section class="mb-8">

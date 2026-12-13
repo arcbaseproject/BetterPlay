@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -269,6 +270,9 @@ func TestSwitches(t *testing.T) {
 			t.Errorf("switch for unknown tweak %s", id)
 			continue
 		}
+		if !slices.Contains([]string{"games", "fix", "transfers"}, s.Goal) {
+			t.Errorf("%s switch has goal %q, which no page shows", id, s.Goal)
+		}
 		if s.Title == "" || s.Why == "" || s.Cost == "" {
 			t.Errorf("%s switch has an empty text", id)
 		}
@@ -294,5 +298,22 @@ func TestSwitches(t *testing.T) {
 				t.Error("offered the zram switch without zram")
 			}
 		}
+	}
+}
+
+func TestEmptySATAPortsAreLeftOut(t *testing.T) {
+	e := fake(t)
+	for _, host := range []string{"host0", "host1"} {
+		e.set(t, "/sys/class/scsi_host/"+host+"/link_power_management_policy", "max_performance")
+	}
+	os.MkdirAll(e.Root+"/sys/class/scsi_host/host1/device/target1:0:0", 0o755)
+	var got []string
+	for _, tw := range Tweaks(e.Root) {
+		if strings.HasPrefix(tw.ID, "storage.sata_alpm") {
+			got = append(got, tw.Device)
+		}
+	}
+	if !slices.Equal(got, []string{"host1"}) {
+		t.Errorf("got %v", got)
 	}
 }
